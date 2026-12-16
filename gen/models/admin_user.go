@@ -37,7 +37,11 @@ type AdminUser struct {
 	// Required: true
 	EmailVerified *bool `json:"email_verified"`
 
-	// When the user logged in last time. It is the sign up time until the first login, so a user who never logged in has it equal to created_at.
+	// When the user last made a request with a session of their own, updated at most once an hour. Requests made with an API key or by support impersonating the user do not count. It defaults to the sign up time, so a user who never made a request has it equal to created_at.
+	// Minimum: 0
+	LastActivityAt *uint64 `json:"last_activity_at,omitempty"`
+
+	// When the user last started a session (password, SSO or MFA login). Token refreshes do not count. It is the sign up time until the first login, so a user who never logged in has it equal to created_at.
 	// Minimum: 0
 	LastLoginAt *uint64 `json:"last_login_at,omitempty"`
 
@@ -63,6 +67,10 @@ func (m *AdminUser) Validate(formats strfmt.Registry) error {
 	}
 
 	if err := m.validateEmailVerified(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateLastActivityAt(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -113,6 +121,18 @@ func (m *AdminUser) validateEmail(formats strfmt.Registry) error {
 func (m *AdminUser) validateEmailVerified(formats strfmt.Registry) error {
 
 	if err := validate.Required("email_verified", "body", m.EmailVerified); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (m *AdminUser) validateLastActivityAt(formats strfmt.Registry) error {
+	if swag.IsZero(m.LastActivityAt) { // not required
+		return nil
+	}
+
+	if err := validate.MinimumUint("last_activity_at", "body", *m.LastActivityAt, 0, false); err != nil {
 		return err
 	}
 

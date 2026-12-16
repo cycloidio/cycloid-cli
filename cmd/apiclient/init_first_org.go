@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/pkg/errors"
 
@@ -31,21 +32,16 @@ func (m *apiClient) InitFirstOrg(org, userName, fullName, email, password, licen
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to login with admin user: %w", err)
 	}
-	m.api.Config.Token = *login.Token
+	token := *login.Token
+	m.api.Config.Token = token
 
-	_, _, err = m.CreateOrganization(org)
-	if isStaleTokenErr(err) {
-		// Organization creation is closed by default (ENG-439): until the root organization
-		// exists, the login above issued a token scoped to no organization, so the root-only
-		// gate asks for a refresh rather than letting a stale claim through. One
-		// refresh-and-retry clears it; the same claims-not-signature reasoning as below applies
-		login, _, err = m.RefreshToken(&org, nil, *login.Token)
-		if err != nil {
-			return nil, nil, fmt.Errorf("failed to refresh token: %w", err)
-		}
-		m.api.Config.Token = *login.Token
-		_, _, err = m.CreateOrganization(org)
-	}
+	// Organization creation is closed by default (ENG-439): until the root organization exists,
+	// the login above issued a token scoped to no organization, so the root-only gate asks for a
+	// refresh rather than letting a stale claim through
+	err = m.retryOnStaleToken(org, &token, func() error {
+		_, _, err := m.CreateOrganization(org)
+		return err
+	})
 	var orgErr *APIResponseError
 	if errors.As(err, &orgErr) {
 		if orgErr.StatusCode != 409 && err != nil {
@@ -53,13 +49,17 @@ func (m *apiClient) InitFirstOrg(org, userName, fullName, email, password, licen
 		}
 	}
 
-	refresh, _, err := m.RefreshToken(&org, nil, *login.Token)
+	refresh, _, err := m.RefreshToken(&org, nil, token)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to refresh token: %w", err)
 	}
-	m.api.Config.Token = *refresh.Token
+	token = *refresh.Token
+	m.api.Config.Token = token
 
-	_, err = m.ActivateLicence(org, licence)
+	err = m.retryOnStaleToken(org, &token, func() error {
+		_, err := m.ActivateLicence(org, licence)
+		return err
+	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to activate Licence: %w", err)
 	}
@@ -70,36 +70,26 @@ func (m *apiClient) InitFirstOrg(org, userName, fullName, email, password, licen
 		FullName: fullName,
 		Email:    email,
 		Password: password,
-		Token:    *refresh.Token,
+		Token:    token,
 	}
 
 	if apiKeyCanonical == nil {
 		return output, nil, nil
 	}
 
-	refresh, _, err = m.RefreshToken(&org, nil, *refresh.Token)
+	refresh, _, err = m.RefreshToken(&org, nil, token)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to refresh token: %w", err)
 	}
-	m.api.Config.Token = *refresh.Token
+	token = *refresh.Token
+	m.api.Config.Token = token
 
-	apiKeyToken, err := m.provisionAdminAPIKey(org, fullName, apiKeyCanonical)
-	if isStaleTokenErr(err) {
-		// Another test package's own InitFirstOrg call against this same shared org
-		// (e.g. re-activating the licence) can invalidate this token mid-flight; one
-		// refresh-and-retry clears the race
-		//
-		// RefreshToken is passed the same token that was just rejected: the rejection is
-		// about the claims baked into it being stale (authenticate_user.go:269-282), not
-		// about the token's signature, and RefreshToken re-derives fresh claims from it
-		// rather than re-checking the old ones
-		refresh, _, err = m.RefreshToken(&org, nil, *refresh.Token)
-		if err != nil {
-			return output, nil, fmt.Errorf("failed to refresh token: %w", err)
-		}
-		m.api.Config.Token = *refresh.Token
+	var apiKeyToken *string
+	err = m.retryOnStaleToken(org, &token, func() error {
+		var err error
 		apiKeyToken, err = m.provisionAdminAPIKey(org, fullName, apiKeyCanonical)
-	}
+		return err
+	})
 	if err != nil {
 		return output, nil, err
 	}
@@ -107,6 +97,35 @@ func (m *apiClient) InitFirstOrg(org, userName, fullName, email, password, licen
 	output.APIKey = apiKeyToken
 	output.CredentialCanonical = apiKeyCanonical
 	return output, nil, nil
+}
+
+// staleTokenAttempts bounds the runs of one InitFirstOrg step while the API answers 403 "Need to
+// refresh token". Every test package runs InitFirstOrg against the same shared org at once, and
+// each run changes the admin's roles, so a single refresh can lose the race again
+const staleTokenAttempts = 5
+
+// staleTokenBackoff is the wait before the first retry; the n-th retry waits n times as long
+var staleTokenBackoff = 250 * time.Millisecond
+
+// retryOnStaleToken runs call and, while it fails with a stale token, refreshes *token (and the
+// client's token) and runs it again, staleTokenAttempts runs at most
+//
+// RefreshToken is passed the token that was just rejected: the rejection is about the claims
+// baked into it being stale (authenticate_user.go), not about its signature, and RefreshToken
+// re-derives fresh claims from it rather than re-checking the old ones
+func (m *apiClient) retryOnStaleToken(org string, token *string, call func() error) error {
+	err := call()
+	for attempt := 1; attempt < staleTokenAttempts && isStaleTokenErr(err); attempt++ {
+		time.Sleep(time.Duration(attempt) * staleTokenBackoff)
+		refresh, _, refreshErr := m.RefreshToken(&org, nil, *token)
+		if refreshErr != nil {
+			return fmt.Errorf("failed to refresh token: %w", refreshErr)
+		}
+		*token = *refresh.Token
+		m.api.Config.Token = *token
+		err = call()
+	}
+	return err
 }
 
 // isStaleTokenErr reports whether err is the API's 403 "Need to refresh token"

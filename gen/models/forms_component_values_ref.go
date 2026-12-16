@@ -29,6 +29,9 @@ type FormsComponentValuesRef struct {
 	// The key of the repeatable the entity is a row field of, when it is one
 	ParentKey string `json:"parent_key,omitempty"`
 
+	// The ref of the stack, like 'cycloidio:stack-magento', of a component being created: one that does not exist yet has no stack of its own. It is then read at service_catalog_source_version_id, which needs the permission to create the component. Ignored for an existing component
+	ServiceCatalogRef string `json:"service_catalog_ref,omitempty"`
+
 	// The stack version the form is read from
 	// Required: true
 	// Minimum: 1

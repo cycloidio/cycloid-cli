@@ -7,6 +7,7 @@ package models
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 
 	"github.com/go-openapi/errors"
@@ -24,6 +25,16 @@ type UpdateOrganization struct {
 
 	// Whether any user can create an organization. When false (the default), only users allowed to create children on the root organization can. Only the root organization can set it to true: sending true for a sub-organization is rejected with a 422 error, while false is accepted anywhere. Omitting this field or sending null preserves the current value.
 	AllowOrgCreation *bool `json:"allow_org_creation,omitempty"`
+
+	// Regular expressions of the hosts the platform may reach on behalf of a user, for the features listed in allowed_hosts_scopes. Each entry is anchored and matched against the bare host of the URL (no scheme, user or port). Entries are trimmed and deduplicated, and each must be a valid regular expression. The limits of 100 entries and 255 characters per entry apply to the list as sent, before it is trimmed and deduplicated. A non-empty list is accepted on the root organization only, any other organization gets a 422. Omitting this field or sending null preserves the current value. Send an empty array [] to clear the list, which allows every host.
+	// Max Items: 100
+	AllowedHosts []string `json:"allowed_hosts"`
+
+	// Features the allowed_hosts apply to. A non-empty list is accepted on the root organization only, any other organization gets a 422. Omitting this field or sending null preserves the current value.
+	AllowedHostsScopes []string `json:"allowed_hosts_scopes"`
+
+	// When true, opening the configuration of a component pinned to an older tag loads the form of the latest released tag of its stack, with the saved values carried over. The component moves to that version when the form is submitted. Omitting this field or sending null preserves the current value.
+	AutoUpdateComponentStackVersion *bool `json:"auto_update_component_stack_version,omitempty"`
 
 	// Omitting this field or sending null preserves the current value.
 	CanChildrenCreateAppearance *bool `json:"can_children_create_appearance,omitempty"`
@@ -48,6 +59,18 @@ type UpdateOrganization struct {
 
 	// When true, the component list and project list hide the indicator shown when a version's commit no longer matches its reference commit. Other version status indicators are unaffected. Omitting this field or sending null preserves the current value.
 	HideStackVersionOutOfSync *bool `json:"hide_stack_version_out_of_sync,omitempty"`
+
+	// Canonicals of root organization teams whose members may impersonate other users, on top of impersonation_emails. Only memberships created by OIDC group mappings count, not members added by hand. A non-empty list is accepted on the root organization only and must name existing teams of it, otherwise 422. A listed team can be neither deleted nor given a new canonical. Omitting this field or sending null preserves the current value. Send an empty array [] to clear the list.
+	// Max Items: 100
+	ImpersonationAllowTeams []string `json:"impersonation_allow_teams"`
+
+	// Emails of the users who cannot be impersonated. It does not stop them from impersonating when an allow list names them. Every email of a user is matched and the user need not be a member of the root organization. A non-empty list is accepted on the root organization only, any other organization gets a 422. Emails are trimmed, lowercased and deduplicated before being stored. Omitting this field or sending null preserves the current value. Send an empty array [] to clear the list.
+	// Max Items: 100
+	ImpersonationDenyEmails []string `json:"impersonation_deny_emails"`
+
+	// Canonicals of root organization teams whose members can neither impersonate nor be impersonated, even when an allow list names them. A non-empty list is accepted on the root organization only and must name existing teams of it, otherwise 422. Omitting this field or sending null preserves the current value. Send an empty array [] to clear the list.
+	// Max Items: 100
+	ImpersonationDenyTeams []string `json:"impersonation_deny_teams"`
 
 	// Emails of the users allowed to impersonate other users. A non-empty list is accepted on the root organization only, any other organization gets a 422. Emails are trimmed, lowercased and deduplicated before being stored. Omitting this field or sending null preserves the current value. Send an empty array [] to clear the list.
 	// Max Items: 100
@@ -80,6 +103,26 @@ type UpdateOrganization struct {
 func (m *UpdateOrganization) Validate(formats strfmt.Registry) error {
 	var res []error
 
+	if err := m.validateAllowedHosts(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateAllowedHostsScopes(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateImpersonationAllowTeams(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateImpersonationDenyEmails(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateImpersonationDenyTeams(formats); err != nil {
+		res = append(res, err)
+	}
+
 	if err := m.validateImpersonationEmails(formats); err != nil {
 		res = append(res, err)
 	}
@@ -99,6 +142,150 @@ func (m *UpdateOrganization) Validate(formats strfmt.Registry) error {
 	if len(res) > 0 {
 		return errors.CompositeValidationError(res...)
 	}
+	return nil
+}
+
+func (m *UpdateOrganization) validateAllowedHosts(formats strfmt.Registry) error {
+	if swag.IsZero(m.AllowedHosts) { // not required
+		return nil
+	}
+
+	iAllowedHostsSize := int64(len(m.AllowedHosts))
+
+	if err := validate.MaxItems("allowed_hosts", "body", iAllowedHostsSize, 100); err != nil {
+		return err
+	}
+
+	for i := 0; i < len(m.AllowedHosts); i++ {
+
+		if err := validate.MaxLength("allowed_hosts"+"."+strconv.Itoa(i), "body", m.AllowedHosts[i], 255); err != nil {
+			return err
+		}
+
+	}
+
+	return nil
+}
+
+var updateOrganizationAllowedHostsScopesItemsEnum []any
+
+func init() {
+	var res []string
+	if err := json.Unmarshal([]byte(`["git_repositories","forms_values_ref","external_backends","appearance","plugins","authentication"]`), &res); err != nil {
+		panic(err)
+	}
+	for _, v := range res {
+		updateOrganizationAllowedHostsScopesItemsEnum = append(updateOrganizationAllowedHostsScopesItemsEnum, v)
+	}
+}
+
+func (m *UpdateOrganization) validateAllowedHostsScopesItemsEnum(path, location string, value string) error {
+	if err := validate.EnumCase(path, location, value, updateOrganizationAllowedHostsScopesItemsEnum, true); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (m *UpdateOrganization) validateAllowedHostsScopes(formats strfmt.Registry) error {
+	if swag.IsZero(m.AllowedHostsScopes) { // not required
+		return nil
+	}
+
+	for i := 0; i < len(m.AllowedHostsScopes); i++ {
+
+		// value enum
+		if err := m.validateAllowedHostsScopesItemsEnum("allowed_hosts_scopes"+"."+strconv.Itoa(i), "body", m.AllowedHostsScopes[i]); err != nil {
+			return err
+		}
+
+	}
+
+	return nil
+}
+
+func (m *UpdateOrganization) validateImpersonationAllowTeams(formats strfmt.Registry) error {
+	if swag.IsZero(m.ImpersonationAllowTeams) { // not required
+		return nil
+	}
+
+	iImpersonationAllowTeamsSize := int64(len(m.ImpersonationAllowTeams))
+
+	if err := validate.MaxItems("impersonation_allow_teams", "body", iImpersonationAllowTeamsSize, 100); err != nil {
+		return err
+	}
+
+	for i := 0; i < len(m.ImpersonationAllowTeams); i++ {
+
+		if err := validate.MinLength("impersonation_allow_teams"+"."+strconv.Itoa(i), "body", m.ImpersonationAllowTeams[i], 2); err != nil {
+			return err
+		}
+
+		if err := validate.MaxLength("impersonation_allow_teams"+"."+strconv.Itoa(i), "body", m.ImpersonationAllowTeams[i], 100); err != nil {
+			return err
+		}
+
+		if err := validate.Pattern("impersonation_allow_teams"+"."+strconv.Itoa(i), "body", m.ImpersonationAllowTeams[i], `^[a-z0-9]([a-z0-9\-_]*[a-z0-9])?$`); err != nil {
+			return err
+		}
+
+	}
+
+	return nil
+}
+
+func (m *UpdateOrganization) validateImpersonationDenyEmails(formats strfmt.Registry) error {
+	if swag.IsZero(m.ImpersonationDenyEmails) { // not required
+		return nil
+	}
+
+	iImpersonationDenyEmailsSize := int64(len(m.ImpersonationDenyEmails))
+
+	if err := validate.MaxItems("impersonation_deny_emails", "body", iImpersonationDenyEmailsSize, 100); err != nil {
+		return err
+	}
+
+	for i := 0; i < len(m.ImpersonationDenyEmails); i++ {
+
+		if err := validate.MaxLength("impersonation_deny_emails"+"."+strconv.Itoa(i), "body", m.ImpersonationDenyEmails[i], 255); err != nil {
+			return err
+		}
+
+		if err := validate.Pattern("impersonation_deny_emails"+"."+strconv.Itoa(i), "body", m.ImpersonationDenyEmails[i], `^\S+@\S+\.\S+$`); err != nil {
+			return err
+		}
+
+	}
+
+	return nil
+}
+
+func (m *UpdateOrganization) validateImpersonationDenyTeams(formats strfmt.Registry) error {
+	if swag.IsZero(m.ImpersonationDenyTeams) { // not required
+		return nil
+	}
+
+	iImpersonationDenyTeamsSize := int64(len(m.ImpersonationDenyTeams))
+
+	if err := validate.MaxItems("impersonation_deny_teams", "body", iImpersonationDenyTeamsSize, 100); err != nil {
+		return err
+	}
+
+	for i := 0; i < len(m.ImpersonationDenyTeams); i++ {
+
+		if err := validate.MinLength("impersonation_deny_teams"+"."+strconv.Itoa(i), "body", m.ImpersonationDenyTeams[i], 2); err != nil {
+			return err
+		}
+
+		if err := validate.MaxLength("impersonation_deny_teams"+"."+strconv.Itoa(i), "body", m.ImpersonationDenyTeams[i], 100); err != nil {
+			return err
+		}
+
+		if err := validate.Pattern("impersonation_deny_teams"+"."+strconv.Itoa(i), "body", m.ImpersonationDenyTeams[i], `^[a-z0-9]([a-z0-9\-_]*[a-z0-9])?$`); err != nil {
+			return err
+		}
+
+	}
+
 	return nil
 }
 

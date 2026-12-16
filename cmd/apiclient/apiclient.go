@@ -197,7 +197,7 @@ type APIClient interface {
 	DeleteEnvironmentTypeLabelSelector(org, canonical string) (*http.Response, error)
 
 	// Component
-	CreateOrUpdateComponent(org, project, env, component, description, name, stackRef, versionTag, versionBranch, versionCommitHash, useCase, cloudProvider string, vars models.FormVariables) (*models.Component, *http.Response, error)
+	CreateOrUpdateComponent(org, project, env, component, description, name, stackRef, versionTag, versionBranch, versionCommitHash, useCase, cloudProvider string, vars models.FormVariables, secrets ComponentSecrets) (*models.Component, *http.Response, error)
 	ListComponents(org, project, env string, filters ...LHSFilter) ([]*models.Component, *http.Response, error)
 	GetComponent(org, project, env, component string) (*models.Component, *http.Response, error)
 	MigrateComponent(org, project, env, component, targetProject, targetEnv, newCanonical, newName string) (*models.Component, *http.Response, error)

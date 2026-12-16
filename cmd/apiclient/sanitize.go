@@ -21,6 +21,7 @@ var sensitiveKeys = map[string]bool{
 	"oidc_ca_cert":       true, // OIDC integration CA certificate (PEM)
 	"raw":                true, // CredentialRaw.Raw — custom catch-all
 	"current":            true, // password_update.current
+	"credentials":        true, // secrets of pinned cy_cred fields, free keys included
 }
 
 // sensitiveKeySuffixes redacts any field whose (lowercased) name ends with one

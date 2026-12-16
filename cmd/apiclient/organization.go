@@ -26,12 +26,21 @@ func (m *apiClient) CreateOrganization(name string) (*models.Organization, *http
 
 // UpdateOrganizationOpts holds optional fields for organization update.
 type UpdateOrganizationOpts struct {
-	CanChildrenManageOidcMapping *bool
-	HideStackVersionOutOfSync    *bool
+	CanChildrenManageOidcMapping    *bool
+	HideStackVersionOutOfSync       *bool
+	AutoUpdateComponentStackVersion *bool
 	// ImpersonationEmails nil means "not provided"; an empty non-nil slice clears the list
 	ImpersonationEmails []string
-	DisableSignup       *bool
-	AllowOrgCreation    *bool
+	// ImpersonationDenyEmails, ImpersonationAllowTeams and ImpersonationDenyTeams follow the same nil/empty rule
+	ImpersonationDenyEmails []string
+	ImpersonationAllowTeams []string
+	ImpersonationDenyTeams  []string
+	DisableSignup           *bool
+	AllowOrgCreation        *bool
+	// AllowedHosts nil means "not provided"; an empty non-nil slice clears the list
+	AllowedHosts []string
+	// AllowedHostsScopes nil means "not provided"; an empty non-nil slice clears the list
+	AllowedHostsScopes []string
 }
 
 func (m *apiClient) UpdateOrganization(can, name string, opts ...UpdateOrganizationOpts) (*models.Organization, *http.Response, error) {
@@ -45,14 +54,32 @@ func (m *apiClient) UpdateOrganization(can, name string, opts ...UpdateOrganizat
 	if len(opts) > 0 && opts[0].HideStackVersionOutOfSync != nil {
 		body.HideStackVersionOutOfSync = opts[0].HideStackVersionOutOfSync
 	}
+	if len(opts) > 0 && opts[0].AutoUpdateComponentStackVersion != nil {
+		body.AutoUpdateComponentStackVersion = opts[0].AutoUpdateComponentStackVersion
+	}
 	if len(opts) > 0 && opts[0].ImpersonationEmails != nil {
 		body.ImpersonationEmails = opts[0].ImpersonationEmails
+	}
+	if len(opts) > 0 && opts[0].ImpersonationDenyEmails != nil {
+		body.ImpersonationDenyEmails = opts[0].ImpersonationDenyEmails
+	}
+	if len(opts) > 0 && opts[0].ImpersonationAllowTeams != nil {
+		body.ImpersonationAllowTeams = opts[0].ImpersonationAllowTeams
+	}
+	if len(opts) > 0 && opts[0].ImpersonationDenyTeams != nil {
+		body.ImpersonationDenyTeams = opts[0].ImpersonationDenyTeams
 	}
 	if len(opts) > 0 && opts[0].DisableSignup != nil {
 		body.DisableSignup = opts[0].DisableSignup
 	}
 	if len(opts) > 0 && opts[0].AllowOrgCreation != nil {
 		body.AllowOrgCreation = opts[0].AllowOrgCreation
+	}
+	if len(opts) > 0 && opts[0].AllowedHosts != nil {
+		body.AllowedHosts = opts[0].AllowedHosts
+	}
+	if len(opts) > 0 && opts[0].AllowedHostsScopes != nil {
+		body.AllowedHostsScopes = opts[0].AllowedHostsScopes
 	}
 
 	var result *models.Organization

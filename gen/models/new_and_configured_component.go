@@ -37,6 +37,9 @@ type NewAndConfiguredComponent struct {
 	// Credential canonicals this submit confirms it is replacing the secret of. A pinned `cy_cred` field whose credential already exists, and which this component's saved configuration did not previously reference, is refused unless its canonical is listed here: the write replaces the whole secret and Vault keeps no history. Naming a canonical that is not in that situation is ignored.
 	ConfirmCredentialOverwrite []string `json:"confirm_credential_overwrite"`
 
+	// Secrets for pinned `cy_cred` fields (widget_config `cred_name` or `cred_name_prefix`), keyed by the field's widget key. Each value maps the credential's raw field names to their values: the `cred_key` for a custom credential, every field of the type otherwise. The field's value in `vars` must still be the credential reference. The secrets are written to the referenced credential during the save, with the checks a secret staged by the console goes through (exact fields, no blank value, the widget's validations), the normalisation of the credentials API, and the same rights as creating or updating that credential through the credentials API. `confirm_credential_overwrite` applies to them as to the console. Nothing is written if any of them is refused. A save that fails after they were written, while committing the configuration or setting the pipeline, leaves them written: retrying it then needs `confirm_credential_overwrite` for a `cred_name` field this component did not reference yet. Never echoed back. Requires a server at v6.41.0 or later: an older one ignores this property.
+	Credentials map[string]map[string]string `json:"credentials,omitempty"`
+
 	// description
 	Description string `json:"description,omitempty"`
 

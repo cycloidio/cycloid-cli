@@ -7,6 +7,7 @@ package models
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"strconv"
 
@@ -29,8 +30,18 @@ type Organization struct {
 	// Whether any user can create an organization. When false (the default), only users allowed to create children on the root organization can. Set on the root organization and applied platform-wide, so it is only returned for the root organization.
 	AllowOrgCreation *bool `json:"allow_org_creation,omitempty"`
 
+	// Regular expressions of the hosts the platform may reach on behalf of a user, for the features listed in allowed_hosts_scopes. Each entry is anchored and matched against the bare host of the URL (no scheme, user or port), so "github\\.com" allows github.com only. Empty means every host is allowed. Set on the root organization and applied platform-wide, so it is only returned for the root organization, and only to callers allowed to update it.
+	// Max Items: 100
+	AllowedHosts []string `json:"allowed_hosts"`
+
+	// Features the allowed_hosts apply to. Only returned for the root organization, and only to callers allowed to update it.
+	AllowedHostsScopes []string `json:"allowed_hosts_scopes"`
+
 	// appearance
 	Appearance *Appearance `json:"appearance,omitempty"`
+
+	// When true, opening the configuration of a component pinned to an older tag loads the form of the latest released tag of its stack, with the saved values carried over. The component moves to that version when the form is submitted.
+	AutoUpdateComponentStackVersion bool `json:"auto_update_component_stack_version,omitempty"`
 
 	// blocked
 	// Required: true
@@ -106,6 +117,18 @@ type Organization struct {
 	// Minimum: 1
 	ID *uint32 `json:"id"`
 
+	// Canonicals of root organization teams whose members may impersonate other users, on top of impersonation_emails. Only memberships created by OIDC group mappings count, not members added by hand. Set on the root organization only. Only returned to callers allowed to update the organization, omitted for everyone else.
+	// Max Items: 100
+	ImpersonationAllowTeams []string `json:"impersonation_allow_teams"`
+
+	// Emails of the users who cannot be impersonated. It does not stop them from impersonating when an allow list names them. Every email of a user is matched, case-insensitively, and the user need not be a member of the root organization. Set on the root organization only. Only returned to callers allowed to update the organization, omitted for everyone else.
+	// Max Items: 100
+	ImpersonationDenyEmails []string `json:"impersonation_deny_emails"`
+
+	// Canonicals of root organization teams whose members can neither impersonate nor be impersonated, even when an allow list names them. Set on the root organization only. Only returned to callers allowed to update the organization, omitted for everyone else.
+	// Max Items: 100
+	ImpersonationDenyTeams []string `json:"impersonation_deny_teams"`
+
 	// Emails of the users allowed to impersonate other users. Set on the root organization only; empty means nobody can impersonate. Only returned to callers allowed to update the organization, omitted for everyone else.
 	// Max Items: 100
 	ImpersonationEmails []string `json:"impersonation_emails"`
@@ -161,6 +184,14 @@ func (m *Organization) Validate(formats strfmt.Registry) error {
 	var res []error
 
 	if err := m.validateAdmins(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateAllowedHosts(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateAllowedHostsScopes(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -221,6 +252,18 @@ func (m *Organization) Validate(formats strfmt.Registry) error {
 	}
 
 	if err := m.validateID(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateImpersonationAllowTeams(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateImpersonationDenyEmails(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateImpersonationDenyTeams(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -293,6 +336,64 @@ func (m *Organization) validateAdmins(formats strfmt.Registry) error {
 
 				return err
 			}
+		}
+
+	}
+
+	return nil
+}
+
+func (m *Organization) validateAllowedHosts(formats strfmt.Registry) error {
+	if swag.IsZero(m.AllowedHosts) { // not required
+		return nil
+	}
+
+	iAllowedHostsSize := int64(len(m.AllowedHosts))
+
+	if err := validate.MaxItems("allowed_hosts", "body", iAllowedHostsSize, 100); err != nil {
+		return err
+	}
+
+	for i := 0; i < len(m.AllowedHosts); i++ {
+
+		if err := validate.MaxLength("allowed_hosts"+"."+strconv.Itoa(i), "body", m.AllowedHosts[i], 255); err != nil {
+			return err
+		}
+
+	}
+
+	return nil
+}
+
+var organizationAllowedHostsScopesItemsEnum []any
+
+func init() {
+	var res []string
+	if err := json.Unmarshal([]byte(`["git_repositories","forms_values_ref","external_backends","appearance","plugins","authentication"]`), &res); err != nil {
+		panic(err)
+	}
+	for _, v := range res {
+		organizationAllowedHostsScopesItemsEnum = append(organizationAllowedHostsScopesItemsEnum, v)
+	}
+}
+
+func (m *Organization) validateAllowedHostsScopesItemsEnum(path, location string, value string) error {
+	if err := validate.EnumCase(path, location, value, organizationAllowedHostsScopesItemsEnum, true); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (m *Organization) validateAllowedHostsScopes(formats strfmt.Registry) error {
+	if swag.IsZero(m.AllowedHostsScopes) { // not required
+		return nil
+	}
+
+	for i := 0; i < len(m.AllowedHostsScopes); i++ {
+
+		// value enum
+		if err := m.validateAllowedHostsScopesItemsEnum("allowed_hosts_scopes"+"."+strconv.Itoa(i), "body", m.AllowedHostsScopes[i]); err != nil {
+			return err
 		}
 
 	}
@@ -464,6 +565,92 @@ func (m *Organization) validateID(formats strfmt.Registry) error {
 
 	if err := validate.MinimumUint("id", "body", uint64(*m.ID), 1, false); err != nil {
 		return err
+	}
+
+	return nil
+}
+
+func (m *Organization) validateImpersonationAllowTeams(formats strfmt.Registry) error {
+	if swag.IsZero(m.ImpersonationAllowTeams) { // not required
+		return nil
+	}
+
+	iImpersonationAllowTeamsSize := int64(len(m.ImpersonationAllowTeams))
+
+	if err := validate.MaxItems("impersonation_allow_teams", "body", iImpersonationAllowTeamsSize, 100); err != nil {
+		return err
+	}
+
+	for i := 0; i < len(m.ImpersonationAllowTeams); i++ {
+
+		if err := validate.MinLength("impersonation_allow_teams"+"."+strconv.Itoa(i), "body", m.ImpersonationAllowTeams[i], 2); err != nil {
+			return err
+		}
+
+		if err := validate.MaxLength("impersonation_allow_teams"+"."+strconv.Itoa(i), "body", m.ImpersonationAllowTeams[i], 100); err != nil {
+			return err
+		}
+
+		if err := validate.Pattern("impersonation_allow_teams"+"."+strconv.Itoa(i), "body", m.ImpersonationAllowTeams[i], `^[a-z0-9]([a-z0-9\-_]*[a-z0-9])?$`); err != nil {
+			return err
+		}
+
+	}
+
+	return nil
+}
+
+func (m *Organization) validateImpersonationDenyEmails(formats strfmt.Registry) error {
+	if swag.IsZero(m.ImpersonationDenyEmails) { // not required
+		return nil
+	}
+
+	iImpersonationDenyEmailsSize := int64(len(m.ImpersonationDenyEmails))
+
+	if err := validate.MaxItems("impersonation_deny_emails", "body", iImpersonationDenyEmailsSize, 100); err != nil {
+		return err
+	}
+
+	for i := 0; i < len(m.ImpersonationDenyEmails); i++ {
+
+		if err := validate.MaxLength("impersonation_deny_emails"+"."+strconv.Itoa(i), "body", m.ImpersonationDenyEmails[i], 255); err != nil {
+			return err
+		}
+
+		if err := validate.Pattern("impersonation_deny_emails"+"."+strconv.Itoa(i), "body", m.ImpersonationDenyEmails[i], `^\S+@\S+\.\S+$`); err != nil {
+			return err
+		}
+
+	}
+
+	return nil
+}
+
+func (m *Organization) validateImpersonationDenyTeams(formats strfmt.Registry) error {
+	if swag.IsZero(m.ImpersonationDenyTeams) { // not required
+		return nil
+	}
+
+	iImpersonationDenyTeamsSize := int64(len(m.ImpersonationDenyTeams))
+
+	if err := validate.MaxItems("impersonation_deny_teams", "body", iImpersonationDenyTeamsSize, 100); err != nil {
+		return err
+	}
+
+	for i := 0; i < len(m.ImpersonationDenyTeams); i++ {
+
+		if err := validate.MinLength("impersonation_deny_teams"+"."+strconv.Itoa(i), "body", m.ImpersonationDenyTeams[i], 2); err != nil {
+			return err
+		}
+
+		if err := validate.MaxLength("impersonation_deny_teams"+"."+strconv.Itoa(i), "body", m.ImpersonationDenyTeams[i], 100); err != nil {
+			return err
+		}
+
+		if err := validate.Pattern("impersonation_deny_teams"+"."+strconv.Itoa(i), "body", m.ImpersonationDenyTeams[i], `^[a-z0-9]([a-z0-9\-_]*[a-z0-9])?$`); err != nil {
+			return err
+		}
+
 	}
 
 	return nil

@@ -88,20 +88,44 @@ func (m *apiClient) ListComponents(org, project, env string, filters ...LHSFilte
 // It includes service_catalog_source_version_id which the backend still requires
 // but which was removed from the generated models.NewComponent.
 type newComponentBody struct {
-	Canonical                             string               `json:"canonical,omitempty"`
-	CloudProviderCanonical                string               `json:"cloud_provider_canonical,omitempty"`
-	Description                           string               `json:"description,omitempty"`
-	Name                                  *string              `json:"name"`
-	ServiceCatalogRef                     *string              `json:"service_catalog_ref"`
-	ServiceCatalogSourceVersionID         *uint32              `json:"service_catalog_source_version_id,omitempty"`
-	ServiceCatalogSourceVersionCommitHash *string              `json:"service_catalog_source_version_commit_hash,omitempty"`
-	UseCase                               *string              `json:"use_case,omitempty"`
-	Vars                                  models.FormVariables `json:"vars,omitempty"`
+	Canonical                             string                       `json:"canonical,omitempty"`
+	CloudProviderCanonical                string                       `json:"cloud_provider_canonical,omitempty"`
+	Description                           string                       `json:"description,omitempty"`
+	Name                                  *string                      `json:"name"`
+	ServiceCatalogRef                     *string                      `json:"service_catalog_ref"`
+	ServiceCatalogSourceVersionID         *uint32                      `json:"service_catalog_source_version_id,omitempty"`
+	ServiceCatalogSourceVersionCommitHash *string                      `json:"service_catalog_source_version_commit_hash,omitempty"`
+	UseCase                               *string                      `json:"use_case,omitempty"`
+	Vars                                  models.FormVariables         `json:"vars,omitempty"`
+	ConfirmCredentialOverwrite            []string                     `json:"confirm_credential_overwrite,omitempty"`
+	Credentials                           map[string]map[string]string `json:"credentials,omitempty"`
+}
+
+// ComponentSecrets is what a component save sends beside its StackForms vars for its pinned
+// cy_cred fields (widget_config cred_name or cred_name_prefix)
+type ComponentSecrets struct {
+	// Credentials are the secrets of the pinned fields, keyed by widget key, each mapping the
+	// credential's raw field names to their values. The field's value in the vars must still be
+	// the credential reference. They are written to that credential during the save
+	Credentials map[string]map[string]string
+
+	// ConfirmCredentialOverwrite lists the credential canonicals the save may replace the secret
+	// of, for a pinned field whose credential already exists and that this component's saved
+	// configuration did not reference
+	ConfirmCredentialOverwrite []string
 }
 
 // CreateOrUpdateComponent creates or updates a component with the provided configuration,
 // including syncing the Concourse pipeline. Uses PUT on the collection endpoint.
-func (m *apiClient) CreateOrUpdateComponent(org, project, env, component, description, name, stackRef, versionTag, versionBranch, versionCommitHash, useCase, cloudProvider string, vars models.FormVariables) (*models.Component, *http.Response, error) {
+func (m *apiClient) CreateOrUpdateComponent(org, project, env, component, description, name, stackRef, versionTag, versionBranch, versionCommitHash, useCase, cloudProvider string, vars models.FormVariables, secrets ComponentSecrets) (*models.Component, *http.Response, error) {
+	// A server that predates the field ignores it: the save would succeed and the secrets
+	// would silently not be written
+	if len(secrets.Credentials) > 0 {
+		if err := RequireInlineCredentialsSupport(m); err != nil {
+			return nil, nil, err
+		}
+	}
+
 	versionID, commitHash, err := m.resolveStackVersion(org, stackRef, versionTag, versionBranch, versionCommitHash)
 	if err != nil {
 		return nil, nil, err
@@ -120,6 +144,8 @@ func (m *apiClient) CreateOrUpdateComponent(org, project, env, component, descri
 		ServiceCatalogSourceVersionCommitHash: ptr.Ptr(commitHash),
 		UseCase:                               useCasePtr,
 		Vars:                                  vars,
+		ConfirmCredentialOverwrite:            secrets.ConfirmCredentialOverwrite,
+		Credentials:                           secrets.Credentials,
 	}
 
 	var result *models.Component

@@ -46,7 +46,11 @@ type UserAccount struct {
 	// guide
 	Guide UserGuide `json:"guide,omitempty"`
 
-	// last login
+	// When the user last made a request with a session of their own, updated at most once an hour. Requests made with an API key or by support impersonating the user do not count.
+	// Minimum: 0
+	LastActivity *uint64 `json:"last_activity,omitempty"`
+
+	// When the user last started a session (password, SSO or MFA login). Token refreshes do not count.
 	// Required: true
 	// Minimum: 0
 	LastLogin *uint64 `json:"last_login"`
@@ -94,6 +98,10 @@ func (m *UserAccount) Validate(formats strfmt.Registry) error {
 	}
 
 	if err := m.validateFullName(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateLastActivity(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -211,6 +219,18 @@ func (m *UserAccount) validateFullName(formats strfmt.Registry) error {
 	}
 
 	if err := validate.MaxLength("full_name", "body", *m.FullName, 255); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (m *UserAccount) validateLastActivity(formats strfmt.Registry) error {
+	if swag.IsZero(m.LastActivity) { // not required
+		return nil
+	}
+
+	if err := validate.MinimumUint("last_activity", "body", *m.LastActivity, 0, false); err != nil {
 		return err
 	}
 

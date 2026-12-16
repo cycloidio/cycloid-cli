@@ -19,7 +19,7 @@ import (
 )
 
 var userTableOptions = printer.Options{
-	Columns:    []string{"Username", "Email", "Verified", "CreatedAt", "LastLoginAt", "Organizations"},
+	Columns:    []string{"Username", "Email", "Verified", "CreatedAt", "LastLoginAt", "LastActivityAt", "Organizations"},
 	Identifier: "Username",
 	Transform: func(obj interface{}) map[string]string {
 		u, ok := obj.(*models.AdminUser)
@@ -31,12 +31,13 @@ var userTableOptions = printer.Options{
 			orgs = append(orgs, ptr.Value(o.Canonical)+" ("+ptr.Value(o.Role)+")")
 		}
 		return map[string]string{
-			"Username":      ptr.Value(u.Username),
-			"Email":         ptr.Value(u.Email).String(),
-			"Verified":      strconv.FormatBool(ptr.Value(u.EmailVerified)),
-			"CreatedAt":     formatMillis(ptr.Value(u.CreatedAt)),
-			"LastLoginAt":   formatMillis(ptr.Value(u.LastLoginAt)),
-			"Organizations": strings.Join(orgs, ", "),
+			"Username":       ptr.Value(u.Username),
+			"Email":          ptr.Value(u.Email).String(),
+			"Verified":       strconv.FormatBool(ptr.Value(u.EmailVerified)),
+			"CreatedAt":      formatMillis(ptr.Value(u.CreatedAt)),
+			"LastLoginAt":    formatMillis(ptr.Value(u.LastLoginAt)),
+			"LastActivityAt": formatMillis(ptr.Value(u.LastActivityAt)),
+			"Organizations":  strings.Join(orgs, ", "),
 		}
 	},
 }

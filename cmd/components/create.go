@@ -17,11 +17,16 @@ import (
 
 func NewCreateComponentCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "create",
-		Args:    cobra.NoArgs,
-		Short:   "Create a component",
-		RunE:    createComponent,
-		Example: `cy component create -p project -e env -c component -V section.group.var="value-str" -s "stack:ref" -u new-use-case`,
+		Use:   "create",
+		Args:  cobra.NoArgs,
+		Short: "Create a component",
+		RunE:  createComponent,
+		Example: `cy component create -p project -e env -c component -V section.group.var="value-str" -s "stack:ref" -u new-use-case
+
+# The secret of a pinned cy_cred field is read from a file, stdin or the CY_STACKFORMS_CREDENTIALS
+# env var, never from a flag; the field's value stays the credential reference
+echo '{"admin_password":{"password":"s3cr3t"}}' | cy component create -p project -e env -c component \
+  -s "stack:ref" -u default -V 'section.group.admin_password="((db-admin.password))"' --credentials-file -`,
 	}
 	cyargs.AddCyContext(cmd)
 	cyargs.AddNameFlag(cmd)
@@ -31,6 +36,7 @@ func NewCreateComponentCommand() *cobra.Command {
 	cyargs.AddCloudProviderFlag(cmd)
 	cmd.MarkFlagRequired(cyargs.AddComponentStackRefFlag(cmd))
 	cyargs.AddStackFormsInputFlags(cmd)
+	cyargs.AddStackFormsCredentialsFlags(cmd)
 	cmd.Flags().Bool("update", false, "If the component exists, update it.")
 	return cmd
 }
@@ -76,6 +82,11 @@ func createComponent(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	secrets, err := cyargs.GetStackformsSecrets(cmd)
+	if err != nil {
+		return err
+	}
+
 	api := common.NewAPI()
 	m := apiclient.NewAPIClient(api)
 
@@ -114,7 +125,7 @@ func createComponent(cmd *cobra.Command, args []string) error {
 			}
 
 			// ConfigureComponent will reconfigure the component
-			componentOutput, _, err := m.CreateOrUpdateComponent(org, project, env, component, *description, name, stackRef, tag, branch, hash, useCase, *cloudProvider, inputs)
+			componentOutput, _, err := m.CreateOrUpdateComponent(org, project, env, component, *description, name, stackRef, tag, branch, hash, useCase, *cloudProvider, inputs, secrets)
 			return cyout.PrintWithOptions(cmd, componentOutput, err, "failed to configure component '"+component+"'", printer.Options{})
 		}
 	}
@@ -129,6 +140,6 @@ func createComponent(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	componentOutput, _, err := m.CreateOrUpdateComponent(org, project, env, component, *description, name, stackRef, tag, branch, hash, useCase, *cloudProvider, inputs)
+	componentOutput, _, err := m.CreateOrUpdateComponent(org, project, env, component, *description, name, stackRef, tag, branch, hash, useCase, *cloudProvider, inputs, secrets)
 	return cyout.PrintWithOptions(cmd, componentOutput, err, "failed to create and configure component '"+component+"'", printer.Options{})
 }

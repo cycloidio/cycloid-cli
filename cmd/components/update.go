@@ -15,11 +15,15 @@ import (
 
 func NewUpdateComponentCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "update",
-		Args:    cobra.NoArgs,
-		Short:   "update an existing component",
-		Example: `cy component update -p project -e env -c component -V section.group.var="value-str" -u new-use-case`,
-		RunE:    updateComponent,
+		Use:   "update",
+		Args:  cobra.NoArgs,
+		Short: "update an existing component",
+		Example: `cy component update -p project -e env -c component -V section.group.var="value-str" -u new-use-case
+
+# Rotate the secret of a pinned cy_cred field: the file wins over CY_STACKFORMS_CREDENTIALS key by key
+cy component update -p project -e env -c component -u default \
+  -V 'section.group.admin_password="((db-admin.password))"' --credentials-file secrets.json`,
+		RunE: updateComponent,
 	}
 
 	cyargs.AddCyContext(cmd)
@@ -28,6 +32,7 @@ func NewUpdateComponentCommand() *cobra.Command {
 	cyargs.AddUseCaseFlag(cmd)
 	cyargs.AddStackVersionFlags(cmd)
 	cyargs.AddStackFormsInputFlags(cmd)
+	cyargs.AddStackFormsCredentialsFlags(cmd)
 	cyargs.AddStackRefFlag(cmd)
 	cyargs.AddCloudProviderFlag(cmd)
 
@@ -70,6 +75,12 @@ func updateComponent(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	// Read before any API call, so a bad file or env var fails before anything is fetched
+	secrets, err := cyargs.GetStackformsSecrets(cmd)
+	if err != nil {
+		return err
+	}
+
 	api := common.NewAPI()
 	m := apiclient.NewAPIClient(api)
 
@@ -79,8 +90,10 @@ func updateComponent(cmd *cobra.Command, args []string) error {
 	}
 
 	// PROD-907: a locked component refuses the upsert below, which reconfigures it, but it can
-	// still be renamed or re-described. With no configuration flag, only those are sent
-	if currentComponent.Lock != nil && !configurationFlagChanged(cmd) {
+	// still be renamed or re-described. With no configuration flag, only those are sent. Secrets
+	// (which CY_STACKFORMS_CREDENTIALS alone can carry) are a configuration change: they go
+	// through the upsert, which refuses them on a locked component rather than dropping them
+	if currentComponent.Lock != nil && !configurationFlagChanged(cmd) && len(secrets.Credentials) == 0 {
 		if !cmd.Flags().Changed("name") {
 			name = ptr.Value(currentComponent.Name)
 		}
@@ -125,12 +138,14 @@ func updateComponent(cmd *cobra.Command, args []string) error {
 	}
 
 	// CreateComponent will reconfigure the component if it already exists
-	updatedComponent, _, err := m.CreateOrUpdateComponent(org, project, env, component, *description, name, stackRef, tag, branch, hash, useCase, *cloudProvider, inputs)
+	updatedComponent, _, err := m.CreateOrUpdateComponent(org, project, env, component, *description, name, stackRef, tag, branch, hash, useCase, *cloudProvider, inputs, secrets)
 	return cyout.PrintWithOptions(cmd, updatedComponent, err, "failed to configure component '"+component+"'", printer.Options{})
 }
 
 // configurationFlags are the update flags that change the configuration of the component, as
-// opposed to its name and description
+// opposed to its name and description. --confirm-credential-overwrite is not one: it only matters
+// to secrets being sent, which count as a configuration change on their own. Neither is
+// --credentials-file: what it holds is, so a file with no secret keeps the rename-only path
 var configurationFlags = []string{
 	"use-case", "stack-ref", "cloud-provider",
 	"stack-version", "stack-tag", "stack-branch", "stack-commit-hash",

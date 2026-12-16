@@ -44,7 +44,7 @@ type User struct {
 	// Minimum: 1
 	ID *uint32 `json:"id"`
 
-	// When the user logged in last time.
+	// When the user last started a session (password, SSO or MFA login). Token refreshes do not count.
 	// Minimum: 0
 	LastLoginAt *uint64 `json:"last_login_at,omitempty"`
 
